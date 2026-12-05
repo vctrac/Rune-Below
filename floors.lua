@@ -51,6 +51,10 @@ function floors.new(depth, random)
     local runeRequired = 2
     for _, room in ipairs(rooms) do
         if room.kind == "boss" then runeRequired = room.runeRequired end
+        if room.kind == "boss" and depth % 2 == 0 then
+            room.foes = {{"boar", 320, 198}}
+            room.name = "SHIELD BOAR"
+        end
     end
     return {
         depth = depth, theme = theme, rooms = rooms,

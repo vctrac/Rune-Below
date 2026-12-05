@@ -24,6 +24,7 @@ local enemyTypes = {
     spark = {hp = 2, speed = 186, radius = 9, color = "orange"},
     bone = {hp = 3, speed = 74, radius = 12, color = "gold"},
     hex = {hp = 5, speed = 56, radius = 14, color = "violet"},
+    boar = {hp = 28, speed = 65, radius = 25, color = "orange"},
     king = {hp = 36, speed = 42, radius = 25, color = "violet"},
 }
 
@@ -133,7 +134,7 @@ local function enter(side, dx, dy)
         for index, spawn in ipairs(floor.rooms[nextRoom].foes or {}) do
             local kind = spawn[1]
             enemies[index] = {
-                kind = kind, x = spawn[2], y = spawn[3], hp = enemyTypes[kind].hp,
+                kind = kind, fx = 1, fy = 0, x = spawn[2], y = spawn[3], hp = enemyTypes[kind].hp,
                 fire = 0.8 + index * 0.24, turn = index % 2 == 0 and 1 or -1, avoid = 0,
                 timer = 1 + index * 0.3, phase = "cooldown", hit = 0, pulse = index * 1.7,
             }
@@ -145,7 +146,7 @@ end
 local function projectile(x, y, ax, ay, kind)
     local speed = kind == "gun" and 530 or (kind == "spell" and 290 or 175)
     state.bullets[#state.bullets + 1] = {
-        x = x, y = y, vx = ax * speed, vy = ay * speed, kind = kind, life = 1.8,
+        x = x, y = y, vx = ax * speed, vy = ay * speed, kind = kind, life = 1.8, bounces = 0,
     }
 end
 
@@ -223,7 +224,7 @@ local function defeatEnemy(index)
     end
     table.remove(state.enemies, index)
     state.kills = state.kills + 1
-    if e.kind == "king" then
+    if e.kind == "king" or e.kind == "boar" then
         impact(e.x, e.y, "gold", 148, 0.62, 9)
         burst(e.x, e.y, "gold", 32)
         burst(e.x, e.y, "violet", 24)
@@ -235,8 +236,15 @@ local function defeatEnemy(index)
     end
 end
 
-local function damageEnemy(index, damage)
+local function damageEnemy(index, damage, x, y)
     local enemy = state.enemies[index]
+    if enemy.kind == "boar" then
+        local ax, ay = unit(x - enemy.x, y - enemy.y)
+        if ax * enemy.fx + ay * enemy.fy > -0.5 then
+            burst(x, y, "white", 5)
+            return false
+        end
+    end
     enemy.hp = enemy.hp - damage
     enemy.hit = 0.09
     if enemy.hp <= 0 then defeatEnemy(index) end
@@ -275,7 +283,7 @@ local function updateSword(dt)
             swing.hit[e] = true
             burst(e.x, e.y, "slash", 8)
             art.play("hit")
-            damageEnemy(i, sword.damage)
+            damageEnemy(i, sword.damage, p.x, p.y)
             if #state.enemies == 0 then break end
         end
     end
@@ -288,13 +296,36 @@ local function updateSword(dt)
     if swing.age >= sword.duration then state.swing = nil end
 end
 
+local function updateBoar(e, dt)
+    local p = state.player
+    e.timer = e.timer - dt
+    if e.phase == "cooldown" then
+        local ax, ay, d = unit(p.x - e.x, p.y - e.y)
+        if d > 0 then e.fx, e.fy = ax, ay end
+        if e.timer <= 0 then e.phase, e.timer = "windup", 0.95 end
+    elseif e.phase == "windup" then
+        if e.timer <= 0 then e.phase = "charge" end
+    elseif e.phase == "charge" then
+        local x, y = e.x + e.fx * 390 * dt, e.y + e.fy * 390 * dt
+        if solid(x, y, enemyTypes.boar.radius, false) then
+            e.phase, e.timer = "stunned", 2.5
+            impact(e.x, e.y, "orange", 80, 0.4, 9)
+            burst(e.x, e.y, "gold", 24)
+            art.play("explode")
+        else e.x, e.y = x, y end
+        if near(p.x, p.y, e.x, e.y, enemyTypes.boar.radius + RADIUS) then hurt() end
+    elseif e.timer <= 0 then e.phase, e.timer = "cooldown", 0.8 end
+end
+
 local function updateEnemies(dt)
     local p = state.player
     for i = #state.enemies, 1, -1 do
         local e = state.enemies[i]
         local spec = enemyTypes[e.kind]
         e.hit = math.max(0, e.hit - dt)
-        if e.kind == "spirit" then
+        if e.kind == "boar" then
+            updateBoar(e, dt)
+        elseif e.kind == "spirit" then
             updateSpirit(e, dt)
         else
             local ax, ay, distance = unit(p.x - e.x, p.y - e.y)
@@ -339,13 +370,22 @@ local function updateBullets(dt)
         local b = state.bullets[i]
         local x, y = b.x, b.y
         b.x, b.y, b.life = b.x + b.vx * dt, b.y + b.vy * dt, b.life - dt
-        local blocked, side = solid(b.x, b.y, 2, false)
+        local radius = b.kind == "gun" and 4 or 2
+        local blocked, side = solid(b.x, b.y, radius, false)
         blocked = blocked or geometry.blocksLine(room, x, y, b.x, b.y)
         local expired = b.life <= 0 or blocked
         if blocked and b.kind ~= "hex" then
             local hit = side and b.life > 0 and hitDoor(side, b.kind == "spell" and 3 or 1, b.x, b.y)
             if not hit then
                 burst(b.x, b.y, b.kind == "spell" and "violet" or "gold", 3)
+                if b.kind == "gun" and b.life > 0 and b.bounces < 2 and love.math.random() < 0.30 then
+                    local bx = solid(b.x, y, radius, false) or geometry.blocksLine(room, x, y, b.x, y)
+                    local by = solid(x, b.y, radius, false) or geometry.blocksLine(room, x, y, x, b.y)
+                    if bx or not by then b.vx = -b.vx end
+                    if by or not bx then b.vy = -b.vy end
+                    b.x, b.y, b.bounces = x, y, b.bounces + 1
+                    expired = false
+                end
             end
         end
         if not expired and b.kind == "hex" then
@@ -356,11 +396,11 @@ local function updateBullets(dt)
         elseif not expired then
             for j = #state.enemies, 1, -1 do
                 local e = state.enemies[j]
-                if near(b.x, b.y, e.x, e.y, enemyTypes[e.kind].radius + 3) then
+                if near(b.x, b.y, e.x, e.y, enemyTypes[e.kind].radius + (b.kind == "gun" and 4 or 3)) then
                     burst(b.x, b.y, b.kind == "spell" and "violet" or "gold", 7)
-                    state.shake = math.min(9, state.shake + 0.6)
+                    state.shake = math.min(9, state.shake + 1.4)
                     art.play("hit")
-                    damageEnemy(j, b.kind == "spell" and 3 or 1)
+                    damageEnemy(j, b.kind == "spell" and 3 or 1, x, y)
                     expired = true
                     break
                 end
@@ -523,13 +563,14 @@ local function updateStep(dt)
         if geometry.blocksLine(state.floor.rooms[state.room], p.x, p.y, x, y) then x, y = p.x, p.y end
         projectile(x, y, p.ax, p.ay, "gun")
         state.shot, state.muzzle = 0.125, 0.065
-        state.shake = math.min(9, state.shake + 0.85)
+        state.shake = math.min(9, state.shake + 2.2)
         burst(p.x + p.ax * 17, p.y + p.ay * 17, "gold", 3)
         art.play("gun")
     end
     if swing and not state.swordHeld and state.swordCooldown == 0 then
         state.swing = {ax = p.moveX, ay = p.moveY, age = 0, hit = {}}
         state.swordCooldown = sword.cooldown
+        state.shake = math.min(9, state.shake + 3)
         art.play("sword")
     end
     state.swordHeld = swing
