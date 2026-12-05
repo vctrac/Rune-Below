@@ -16,6 +16,13 @@ output = root / "RuneBelow-R36S.zip"
 with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr(launcher, (root / launcher.filename).read_bytes().replace(b"\r\n", b"\n"))
     archive.writestr("rune-below/RuneBelow.love", game.getvalue())
+    updater_launcher = ZipInfo("Rune Below Updater.sh")
+    updater_launcher.create_system = 3
+    updater_launcher.external_attr = 0o100755 << 16
+    archive.writestr(updater_launcher, (root / updater_launcher.filename).read_bytes().replace(b"\r\n", b"\n"))
+    for source in sorted((root / "updater").glob("*")):
+        if source.is_file():
+            archive.write(source, "rune-below/updater/" + source.name)
     archive.write(root / "README.md", "README.md")
 
 print(output)
