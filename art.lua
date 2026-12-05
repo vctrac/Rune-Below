@@ -213,7 +213,7 @@ local function drawRoom(time, floor, index, sides, x, y)
         g.line(304, 210, 320, 179, 336, 210, 304, 210)
     end
     if room.kind == "start" then
-        text("RECOVER THE RUNES. DEFEAT THE HOLLOW KING.", "small", "muted", 0, 270, W)
+        text("RECOVER THE RUNES. DEFEAT THE FLOOR BOSS.", "small", "muted", 0, 270, W)
         text("SHOOT OR SLASH ORANGE BARRICADES", "small", theme.outline, 0, 302, W)
     end
     local pickup = floor.pickups[index]
@@ -315,7 +315,29 @@ local function enemy(e, time)
     g.translate(e.x, e.y)
     g.setLineWidth(1.5)
     local fn = draw_by_type[e.kind] or draw_by_type.default
-    fn(e, time)
+    if e.kind == "boar" then
+        g.rotate((math.atan2 or math.atan)(e.fy, e.fx))
+        ink(e.hit > 0 and "white" or "orange", 0.8)
+        g.ellipse("fill", -5, 0, 22, 17)
+        ink("gold")
+        g.arc("fill", "pie", 0, 0, 25, -1.1, 1.1, 20)
+        ink("white")
+        g.polygon("fill", 12, -14, 30, -19, 20, -8)
+        g.polygon("fill", 12, 14, 30, 19, 20, 8)
+        ink("red")
+        g.circle("fill", -19, 0, 6)
+        if e.phase == "windup" then
+            ink("red", 0.5 + 0.4 * math.sin(time * 24))
+            g.setLineWidth(3)
+            g.line(29, 0, 95, 0)
+        elseif e.phase == "stunned" then
+            ink("gold")
+            for i = 0, 2 do
+                local a = time * 4 + i * 2.094
+                g.circle("fill", math.cos(a) * 31, math.sin(a) * 25, 3)
+            end
+        end
+    else fn(e, time) end
 
     g.pop()
 end
@@ -419,7 +441,12 @@ local function drawActors(state)
     for _, b in ipairs(state.bullets) do
         ink(b.kind == "gun" and "gold" or (b.kind == "hex" and "red" or "violet"))
         g.setLineWidth(2)
-        if b.kind == "gun" then g.line(b.x, b.y, b.x - b.vx * 0.016, b.y - b.vy * 0.016)
+        if b.kind == "gun" then
+            g.setLineWidth(5)
+            g.line(b.x, b.y, b.x - b.vx * 0.022, b.y - b.vy * 0.022)
+            g.circle("fill", b.x, b.y, 4)
+            ink("white")
+            g.circle("fill", b.x, b.y, 2)
         else diamond(b.x, b.y, b.kind == "hex" and 4 or 5) end
     end
     g.setLineWidth(1)
