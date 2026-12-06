@@ -1,4 +1,7 @@
 local floors = require("floors")
+local aoe = require("aoe")
+local weaver = require("rune_weaver")
+local bosses = require("boss_registry")
 local controls = require("controls")
 local art = require("art")
 local sword = require("sword")
@@ -24,6 +27,8 @@ local enemyTypes = {
     spark = {hp = 2, speed = 186, radius = 9, color = "orange"},
     bone = {hp = 3, speed = 74, radius = 12, color = "gold"},
     hex = {hp = 5, speed = 56, radius = 14, color = "violet"},
+    weaver = {hp = 42, radius = 21, color = "violet"},
+    monolith = {hp = 24, radius = 23, color = "violet"},
     boar = {hp = 28, speed = 65, radius = 25, color = "orange"},
     king = {hp = 36, speed = 42, radius = 25, color = "violet"},
 }
@@ -45,7 +50,7 @@ end
 
 local function reset()
     state = {
-        mode = "title", floor = floors.new(1, love.math.random), room = 1,
+        mode = "title", selection=1, zones={}, rushTime=0, splits={}, floor = floors.new(1, love.math.random), room = 1,
         player = spawnPlayer({ax = 1, ay = 0, moveX = 1, moveY = 0, hp = 6}),
         bullets = {}, sparks = {}, enemies = {}, rings = {}, ghosts = {},
         shake = 0, shakeX = 0, shakeY = 0, flash = 0, muzzle = 0, trail = 0,
@@ -112,7 +117,22 @@ end
 local function clearEffects()
     state.bullets, state.sparks, state.enemies, state.rings, state.ghosts = {}, {}, {}, {}, {}
     state.swing = nil
+    state.zones = {}
     state.shake, state.shakeX, state.shakeY, state.muzzle, state.flash = 0, 0, 0, 0, 0
+end
+
+local function loadEnemies(index)
+    local floor=state.floor
+    if not floor.enemies[index] then
+        local enemies={}
+        floor.enemies[index]=enemies
+        for i,spawn in ipairs(floor.rooms[index].foes or {}) do
+            local kind=spawn[1]
+            local hp=math.ceil(enemyTypes[kind].hp*(1+0.15*floor.cycle))
+            enemies[i]={kind=kind,x=spawn[2],y=spawn[3],hp=hp,maxHp=hp,fx=1,fy=0,fire=0.8+i*0.24,turn=i%2==0 and 1 or -1,avoid=0,timer=1+i*0.3,phase="cooldown",hit=0,pulse=i*1.7}
+        end
+    end
+    state.enemies=floor.enemies[index]
 end
 
 local function enter(side, dx, dy)
@@ -127,20 +147,7 @@ local function enter(side, dx, dy)
     if dy ~= 0 then p.y = dy > 0 and WALL + 25 or H - WALL - 25 end
     clearEffects()
     state.dash, state.ward = 0, 0
-    local enemies = floor.enemies[nextRoom]
-    if not enemies then
-        enemies = {}
-        floor.enemies[nextRoom] = enemies
-        for index, spawn in ipairs(floor.rooms[nextRoom].foes or {}) do
-            local kind = spawn[1]
-            enemies[index] = {
-                kind = kind, fx = 1, fy = 0, x = spawn[2], y = spawn[3], hp = enemyTypes[kind].hp,
-                fire = 0.8 + index * 0.24, turn = index % 2 == 0 and 1 or -1, avoid = 0,
-                timer = 1 + index * 0.3, phase = "cooldown", hit = 0, pulse = index * 1.7,
-            }
-        end
-    end
-    state.enemies = enemies
+    loadEnemies(nextRoom)
 end
 
 local function projectile(x, y, ax, ay, kind)
@@ -224,7 +231,8 @@ local function defeatEnemy(index)
     end
     table.remove(state.enemies, index)
     state.kills = state.kills + 1
-    if e.kind == "king" or e.kind == "boar" then
+    if e.kind == "king" or e.kind == "boar" or e.kind == "weaver" or e.kind == "monolith" then
+        state.zones = {}
         impact(e.x, e.y, "gold", 148, 0.62, 9)
         burst(e.x, e.y, "gold", 32)
         burst(e.x, e.y, "violet", 24)
@@ -246,6 +254,7 @@ local function damageEnemy(index, damage, x, y)
         end
     end
     enemy.hp = enemy.hp - damage
+    enemy.damageTaken=(enemy.damageTaken or 0)+damage
     enemy.hit = 0.09
     if enemy.hp <= 0 then defeatEnemy(index) end
 end
@@ -349,6 +358,49 @@ local function updateBoar(e, dt)
     elseif e.timer <= 0 then e.phase, e.timer = "cooldown", 0.8 end
 end
 
+local function rune(x,y,r,delay)
+    aoe.add(state.zones,math.max(WALL,math.min(W-WALL,x)),math.max(WALL,math.min(H-WALL,y)),r,delay)
+end
+local function updateWeaver(e,dt)
+    weaver.update(e,dt,{
+        player=state.player,rune=rune,
+        point=function()
+            return love.math.random(WALL+45,W-WALL-45),love.math.random(WALL+45,H-WALL-45)
+        end,
+        escape=function()
+            local p=state.player
+            local bx,by,best=nil,nil,-1
+            for x=85,W-80,95 do
+                for y=75,H-70,85 do
+                    local d=(p.x-x)^2+(p.y-y)^2
+                    if d>best and not near(x,y,e.x,e.y,90) and not solid(x,y,21,false) then bx,by,best=x,y,d end
+                end
+            end
+            if not bx then return false end
+            rune(e.x,e.y,43,0.9)
+            impact(e.x,e.y,"violet",40,0.4,1)
+            teleport(e,bx,by)
+            art.play("teleport")
+            return true
+        end,
+    })
+end
+local function updateMonolith(e,dt)
+    e.timer=e.timer-dt
+    if e.timer>0 then return end
+    e.timer=2.8
+    if #state.enemies>=7 then return end
+    for i=1,16 do
+        local a=love.math.random()*TAU
+        local x,y=e.x+math.cos(a)*95,e.y+math.sin(a)*95
+        if not solid(x,y,12,false) and not near(x,y,state.player.x,state.player.y,65) then
+            local kind=state.floor.depth%3==1 and "spark" or "bone"
+            state.enemies[#state.enemies+1]={kind=kind,x=x,y=y,hp=enemyTypes[kind].hp,hit=0,avoid=0,turn=1,pulse=0,spawnGrace=0.45}
+            burst(x,y,"violet",15)
+            return
+        end
+    end
+end
 local function updateEnemies(dt)
     local p = state.player
     for i = #state.enemies, 1, -1 do
@@ -357,6 +409,10 @@ local function updateEnemies(dt)
         e.hit = math.max(0, e.hit - dt)
         if e.spawnGrace and e.spawnGrace > 0 then
             e.spawnGrace = math.max(0, e.spawnGrace - dt)
+        elseif e.kind == "weaver" then
+            updateWeaver(e,dt)
+        elseif e.kind == "monolith" then
+            updateMonolith(e,dt)
         elseif e.kind == "boar" then
             updateBoar(e, dt)
         elseif e.kind == "spirit" then
@@ -452,6 +508,17 @@ local function updateRoom()
     art.play("clear")
     local room = state.floor.rooms[index]
     if room.kind == "boss" then
+        if state.rush then
+            state.splits[#state.splits+1]=state.rushTime
+            if state.floor.depth==#bosses then
+                state.mode="victory"
+                local best=tonumber(love.filesystem.read("rush-best-v1.txt") or "")
+                if not best or state.rushTime<best then love.filesystem.write("rush-best-v1.txt",tostring(state.rushTime)) end
+                return
+            end
+            state.player.hp=math.min(6,state.player.hp+1)
+            state.rushWait=1.2
+        end
         state.floor.ladder = {room = index, x = W / 2, y = H / 2, opened = state.time}
         burst(W / 2, H / 2, "gold", 22)
         announce("LADDER OPEN  /  WALK OVER TO DESCEND")
@@ -495,7 +562,7 @@ local function beginDescent()
     for key, value in pairs(state.player) do nextPlayer[key] = value end
     state.descent = {
         time = 0, duration = DESCENT_TIME,
-        floor = floors.new(state.floor.depth + 1, love.math.random),
+        floor = floors.new(state.floor.depth + 1, love.math.random,state.rush),
         player = spawnPlayer(nextPlayer),
     }
     state.bullets = {}
@@ -519,6 +586,7 @@ local function updateStep(dt)
             clearEffects()
             state.dash, state.dashCooldown, state.shot, state.magic, state.invulnerable = 0, 0, 0, 0, 0
             state.swordCooldown = 0
+            if state.rush then state.player.x,state.player.y=320,320; loadEnemies(1) end
             announce("FLOOR " .. state.floor.depth)
         end
         return
@@ -537,6 +605,12 @@ local function updateStep(dt)
         return
     end
 
+    if state.rushWait then
+        state.rushWait=state.rushWait-dt
+        if state.rushWait<=0 then state.rushWait=nil; beginDescent() end
+        return
+    end
+    if state.rush then state.rushTime=state.rushTime+dt end
     state.shake = math.max(0, state.shake - dt * 32)
     state.shakeX = math.sin(state.time * 137) * state.shake
     state.shakeY = math.sin(state.time * 191) * state.shake * 0.66
@@ -628,6 +702,12 @@ local function updateStep(dt)
     updateEnemies(dt)
     if state.mode == "play" then
         updateBullets(dt)
+        aoe.update(state.zones,dt,function(z)
+            burst(z.x,z.y,"red",24)
+            impact(z.x,z.y,"red",z.radius,0.3,3)
+            art.play("strike")
+            if near(state.player.x,state.player.y,z.x,z.y,z.radius+RADIUS) then hurt() end
+        end)
         if state.mode == "play" then
             updateRoom()
             collectRune()
@@ -673,25 +753,41 @@ function love.draw()
 end
 
 local function confirm()
-    if state.mode == "dead" then reset() end
-    if state.mode == "title" or state.mode == "pause" then state.mode = "play" end
+    if state.mode=="dead" or state.mode=="victory" then reset(); return end
+    if state.mode=="pause" then state.mode="play"; return end
+    if state.mode=="title" then
+        local selection=state.selection
+        if selection==3 then love.event.quit(); return end
+        reset()
+        state.mode="play"
+        if selection==2 then
+            state.rush=true
+            state.floor=floors.new(1,love.math.random,true)
+            state.player.x,state.player.y=320,320
+            loadEnemies(1)
+        end
+    end
 end
-
 local function menu()
-    if state.mode == "play" then state.mode = "pause"
-    elseif state.mode == "pause" then state.mode = "play"
+    if state.mode=="play" then state.mode="pause"
+    elseif state.mode=="pause" then state.mode="play"
     else confirm() end
 end
-
+local function navigate()
+    if state.mode=="title" then state.selection=state.selection%3+1 end
+end
 function love.keypressed(key)
-    if key == "return" then confirm()
-    elseif key == "p" then menu()
-    elseif key == "escape" then love.event.quit() end
+    if key=="return" then confirm()
+    elseif key=="up" then if state.mode=="title" then state.selection=(state.selection-2)%3+1 end
+    elseif key=="down" then navigate()
+    elseif key=="p" then menu()
+    elseif key=="escape" then if state.mode=="title" then love.event.quit() else reset() end end
 end
-
-function love.gamepadpressed(_, button)
-    if button == "start" then menu()
-    elseif button == "back" and (state.mode == "pause" or state.mode == "title") then love.event.quit()
-    elseif button == "a" and state.mode ~= "play" then confirm() end
+function love.gamepadpressed(_,button)
+    if button=="start" then menu()
+    elseif button=="dpdown" then navigate()
+    elseif button=="dpup" and state.mode=="title" then state.selection=(state.selection-2)%3+1
+    elseif button=="back" and state.mode=="title" then love.event.quit()
+    elseif button=="back" and state.mode=="pause" then reset()
+    elseif button=="a" and state.mode~="play" then confirm() end
 end
-
