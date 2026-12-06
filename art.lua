@@ -315,7 +315,23 @@ local function enemy(e, time)
     g.translate(e.x, e.y)
     g.setLineWidth(1.5)
     local fn = draw_by_type[e.kind] or draw_by_type.default
-    if e.kind == "boar" then
+    if e.kind == "weaver" then
+        ink(e.hp/e.maxHp<0.4 and "red" or "violet",0.25)
+        g.circle("fill",0,0,26)
+        ink(e.hit>0 and "white" or "violet")
+        g.polygon("fill",0,-23,-19,19,19,19)
+        ink("muted")
+        g.circle("fill",0,-6,9)
+        ink("white")
+        g.line(-4,-6,4,-6)
+        ink("violet")
+        diamond(0,0,30)
+    elseif e.kind == "monolith" then
+        ink(e.hit>0 and "white" or "violet")
+        g.polygon("fill",0,-25,17,0,0,25,-17,0)
+        ink("white")
+        diamond(0,0,12)
+    elseif e.kind == "boar" then
         g.rotate((math.atan2 or math.atan)(e.fy, e.fx))
         ink(e.hit > 0 and "white" or "orange", 0.8)
         g.ellipse("fill", -5, 0, 22, 17)
@@ -357,6 +373,22 @@ local function overlay(state)
     g.setLineWidth(1)
     ink("lime", 0.7)
     g.rectangle("line", 68, 111, 504, 254)
+    if state.mode=="title" then
+        text("RUNE BELOW","title","cyan",90,125,460)
+        for i,label in ipairs({"ENDLESS DESCENT","BOSS RUSH","QUIT"}) do
+            text((state.selection==i and "> " or "")..label,"heading",state.selection==i and "lime" or "muted",90,190+i*33,460)
+        end
+        text("D-PAD / A SELECT","small","white",90,335,460)
+        return
+    elseif state.mode=="victory" then
+        text("BOSS RUSH COMPLETE","heading","cyan",90,140,460)
+        text(string.format("TOTAL  %.2f s",state.rushTime),"heading","gold",90,180,460)
+        for i,t in ipairs(state.splits) do
+            text(string.format("BOSS %d   %.2f s",i,t),"body","white",90,205+i*23,460)
+        end
+        text("A / ENTER TO RETURN","small","lime",90,335,460)
+        return
+    end
     local titles = {title = "RUNE BELOW", pause = "PAUSED", dead = "THE CRYPT CLAIMS YOU"}
     local subtitles = {
         title = "Collect the runes to unlock the Crown Crypt.",
@@ -428,6 +460,18 @@ end
 
 local function drawActors(state)
     local p = state.player
+    for _, z in ipairs(state.zones or {}) do
+        local t=math.max(0,1-z.remaining/z.duration)
+        ink("red",0.12+t*0.25)
+        g.circle("fill",z.x,z.y,z.radius)
+        ink("red",0.95)
+        g.setLineWidth(2)
+        g.circle("line",z.x,z.y,z.radius)
+        ink("red",0.4)
+        g.circle("fill",z.x,z.y,z.radius*t)
+        ink("white",0.8)
+        diamond(z.x,z.y,8)
+    end
     for _, ghost in ipairs(state.ghosts) do
         actor(ghost.x, ghost.y, ghost.ax, ghost.ay, ghost.life * 2)
     end
@@ -565,7 +609,7 @@ function art.draw(state, sides, scale, ox, oy, hud)
     g.line(0, hud, W, hud)
     g.line(0, hud + H, W, hud + H)
     text(rooms[state.room].name, "heading", "white", 18, 2)
-    text("FLOOR " .. floor.depth, "small", floor.theme.outline, 19, 28)
+    text(state.rush and string.format("BOSS %d / 3   %.1fs",floor.depth,state.rushTime) or ("FLOOR " .. floor.depth), "small", floor.theme.outline, 19, 28)
     text("VITALITY", "small", "muted", 265, 7)
     for i = 1, 6 do
         ink("cyan", i <= p.hp and 1 or 0.2)
