@@ -1,5 +1,7 @@
 local dungeon = require("dungeon")
 local floors = {}
+local bosses = require("boss_registry")
+local geometry = require("room_geometry")
 local unpack = table.unpack or unpack
 
 -- Add themes in ascending order of firstDepth. Each can supply its own generator.
@@ -39,7 +41,7 @@ local function placeBreakableDoors(rooms, random)
     return doors
 end
 
-function floors.new(depth, random)
+function floors.new(depth, random, rush)
     local theme = themes[1]
     for i = #themes, 2, -1 do
         if depth >= themes[i].firstDepth then
@@ -48,18 +50,31 @@ function floors.new(depth, random)
         end
     end
     local rooms = theme.generate(random)
+    local bossIndex = rush and depth or math.floor(depth / 3)
+    local boss = bosses[(math.max(1,bossIndex)-1)%#bosses+1]
+    local cycle = rush and 0 or math.floor(math.max(0,bossIndex-1)/#bosses)
+    if rush then rooms = {{index=1,x=3,y=3,depth=0,exits={},pillars={},layout=geometry.standard,kind="boss",name=boss.name,foes={{boss.kind,320,110}},runeRequired=0}} end
     local runeRequired = 2
     for _, room in ipairs(rooms) do
         if room.kind == "boss" then runeRequired = room.runeRequired end
-        if room.kind == "boss" and depth % 2 == 0 then
-            room.foes = {{"boar", 320, 198}}
-            room.name = "SHIELD BOAR"
+        if room.kind == "boss" then
+            if rush or depth % 3 == 0 then
+                room.foes = {{boss.kind,320,110}}
+                room.name = boss.name
+                room.pillars = {}
+                room.layout = geometry.standard
+            else
+                room.name = depth % 3 == 1 and "CORRUPTED MONOLITH" or "SEALED CHAMBER"
+                room.foes = {{ "monolith",320,198 }}
+                room.pillars = {}
+                room.layout = geometry.standard
+            end
         end
     end
     return {
-        depth = depth, theme = theme, rooms = rooms,
+        depth = depth, theme = theme, rooms = rooms, cycle=cycle, rush=rush,
         runeRequired = runeRequired,
-        cleared = {[1] = true}, runes = {}, pickups = {},
+        cleared = rush and {} or {[1] = true}, runes = {}, pickups = {},
         enemies = {}, breakableDoors = placeBreakableDoors(rooms, random),
     }
 end
