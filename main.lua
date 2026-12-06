@@ -285,6 +285,7 @@ local function updateSword(dt)
     local minFacing = math.cos(sword.halfAngle)
     for i = #state.enemies, 1, -1 do
         local e = state.enemies[i]
+        if not e then break end
         local ax, ay, distance = unit(e.x - p.x, e.y - p.y)
         if not swing.hit[e] and distance <= radius + enemyTypes[e.kind].radius
             and (distance == 0 or ax * swing.ax + ay * swing.ay >= minFacing)
@@ -509,11 +510,17 @@ local function updateRoom()
     local room = state.floor.rooms[index]
     if room.kind == "boss" then
         if state.rush then
-            state.splits[#state.splits+1]=state.rushTime
+            local previous=state.lastSplit or 0
+            state.splits[#state.splits+1]=state.rushTime-previous
+            state.lastSplit=state.rushTime
             if state.floor.depth==#bosses then
                 state.mode="victory"
                 local best=tonumber(love.filesystem.read("rush-best-v1.txt") or "")
-                if not best or state.rushTime<best then love.filesystem.write("rush-best-v1.txt",tostring(state.rushTime)) end
+                if not best or state.rushTime<best then
+                    best=state.rushTime
+                    love.filesystem.write("rush-best-v1.txt",tostring(best))
+                end
+                state.best=best
                 return
             end
             state.player.hp=math.min(6,state.player.hp+1)
