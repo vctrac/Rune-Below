@@ -386,6 +386,7 @@ local function overlay(state)
         for i,t in ipairs(state.splits) do
             text(string.format("BOSS %d   %.2f s",i,t),"body","white",90,205+i*23,460)
         end
+        text(string.format("BEST  %.2f s",state.best or state.rushTime),"small","gold",90,310,460)
         text("A / ENTER TO RETURN","small","lime",90,335,460)
         return
     end
