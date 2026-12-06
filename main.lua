@@ -296,6 +296,37 @@ local function updateSword(dt)
     if swing.age >= sword.duration then state.swing = nil end
 end
 
+local function spawnBoarSparks(e)
+    local count = love.math.random(2, 3)
+    local heading = atan2(e.fy, e.fx)
+    for n = 1, count do
+        local placed = false
+        for _, distance in ipairs({55, 78, 105, 135}) do
+            for k = 0, 15 do
+                local angle = heading + math.pi + (n - (count + 1) / 2) * 0.85 + k * TAU / 16
+                local x, y = e.x + math.cos(angle) * distance, e.y + math.sin(angle) * distance
+                local safe = not solid(x, y, enemyTypes.spark.radius, false)
+                    and not near(x, y, state.player.x, state.player.y, 48)
+                for _, other in ipairs(state.enemies) do
+                    if near(x, y, other.x, other.y, enemyTypes[other.kind].radius + enemyTypes.spark.radius + 8) then safe = false; break end
+                end
+                if safe then
+                    state.enemies[#state.enemies + 1] = {
+                        kind = "spark", x = x, y = y, hp = enemyTypes.spark.hp,
+                        fire = 1, turn = n % 2 == 0 and 1 or -1, avoid = 0,
+                        timer = 0, phase = "cooldown", hit = 0, pulse = n * 1.7,
+                        spawnGrace = 0.45,
+                    }
+                    burst(x, y, "orange", 12)
+                    placed = true
+                    break
+                end
+            end
+            if placed then break end
+        end
+    end
+end
+
 local function updateBoar(e, dt)
     local p = state.player
     e.timer = e.timer - dt
@@ -309,6 +340,7 @@ local function updateBoar(e, dt)
         local x, y = e.x + e.fx * 390 * dt, e.y + e.fy * 390 * dt
         if solid(x, y, enemyTypes.boar.radius, false) then
             e.phase, e.timer = "stunned", 2.5
+            spawnBoarSparks(e)
             impact(e.x, e.y, "orange", 80, 0.4, 9)
             burst(e.x, e.y, "gold", 24)
             art.play("explode")
@@ -323,7 +355,9 @@ local function updateEnemies(dt)
         local e = state.enemies[i]
         local spec = enemyTypes[e.kind]
         e.hit = math.max(0, e.hit - dt)
-        if e.kind == "boar" then
+        if e.spawnGrace and e.spawnGrace > 0 then
+            e.spawnGrace = math.max(0, e.spawnGrace - dt)
+        elseif e.kind == "boar" then
             updateBoar(e, dt)
         elseif e.kind == "spirit" then
             updateSpirit(e, dt)
