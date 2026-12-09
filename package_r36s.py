@@ -22,7 +22,11 @@ with ZipFile(output, "w", ZIP_DEFLATED) as archive:
     archive.writestr(updater_launcher, (root / updater_launcher.filename).read_bytes().replace(b"\r\n", b"\n"))
     for source in sorted((root / "updater").glob("*")):
         if source.is_file():
-            archive.write(source, "rune-below/updater/" + source.name)
+            path = "rune-below/updater/" + source.name
+            if source.suffix == ".sh":
+                archive.writestr(path, source.read_bytes().replace(b"\r\n", b"\n"))
+            else:
+                archive.write(source, path)
     archive.write(root / "README.md", "README.md")
 
 print(output)

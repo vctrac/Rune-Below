@@ -1,5 +1,5 @@
-local items = {"Update from main", "Install Shield Boar test build", "Restore previous version", "Exit"}
-local commands = {"main", "combat-shield-boar", "restore"}
+local items = {"Install Stable (main)", "Install Experimental", "Restore previous version", "Exit"}
+local commands = {"main", "experimental", "restore"}
 local selected, message, pending = 1, "Choose an option", nil
 local dir = os.getenv("RUNE_UPDATE_DIR")
 local function quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
@@ -39,6 +39,8 @@ function love.draw()
     local version = "Unknown"
     local f = dir and io.open(dir.."/version.txt","r")
     if f then version=f:read("*l") or version; f:close() end
+    if version == "main" then version = "Stable (main)"
+    elseif version == "experimental" then version = "Experimental" end
     love.graphics.printf("Installed channel: "..version,0,335,640,"center")
     love.graphics.printf(message,20,375,600,"center")
     love.graphics.printf("D-PAD / A SELECT / B EXIT",0,440,640,"center")

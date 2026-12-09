@@ -43,6 +43,18 @@ Rune Below from Ports. If launch fails, check rune-below/log.txt.
 
 The launcher uses PortMaster's SDL controller mapping and LÖVE 11.5 runtime.
 
+Copy `Rune Below Updater.sh` and the `rune-below/updater` folder from the ZIP
+to the SD card's ports folder, keeping the same layout as in the ZIP. On an
+existing installation, copying just these two entries leaves the installed
+game and saves in place. Open **Rune Below Updater** from Ports with Wi-Fi
+connected. **Install Stable (main)** downloads from `main`, and **Install
+Experimental** downloads from the permanent `experimental` branch.
+
+Each successful update replaces `RuneBelow.love` and backs up the previous
+game. **Restore previous version** restores that backup. If you customized
+the installed game, also copy your current `RuneBelow.love` to your PC before
+updating so you can keep it through multiple updates.
+
 ## Desktop
 
 Open rune-below/RuneBelow.love with LÖVE 11.5, or run the RuneBelow
